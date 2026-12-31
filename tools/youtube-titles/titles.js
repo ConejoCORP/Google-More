@@ -8,6 +8,8 @@
 
 (function (root) {
   const MAX_TITLES = 30;
+  const MAX_COPIED = 100;        // titres copiés : au-delà on refuse, plutôt que d'en perdre en route
+  const MAX_TITLE_LENGTH = 300;  // une ligne plus longue n'est pas un titre (YouTube s'arrête à 100)
 
   function buildPrompt(titles) {
     const list = titles.map((t, i) => `${i + 1}. ${t}`).join('\n');
@@ -117,6 +119,43 @@
     };
   }
 
+  // ---------------------------------------------------------------- titres copiés (presse-papier)
+
+  // Puce ou numéro en début de ligne (« - », « • », « 1. », « 2) ») : mis de côté avant l'envoi et remis
+  // ensuite, pour que Gemini ne le prenne pas pour un mot du titre.
+  const LIST_PREFIX = /^\s*(?:[-*•–—]|\d{1,3}[.)])\s+/;
+
+  // Une ligne = un titre. Renvoie { lines, titles } ; lève une erreur claire si ce n'est pas une liste
+  // de titres. Les lignes vides sont gardées, pour rendre la liste avec la même disposition.
+  function parseCopied(text) {
+    const titles = [];
+    const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n').map((raw) => {
+      const prefix = (LIST_PREFIX.exec(raw) || [''])[0];
+      const title = raw.slice(prefix.length).replace(/\s+/g, ' ').trim();
+      if (!title) return { raw, index: -1 };
+      titles.push(title);
+      return { raw, prefix, index: titles.length - 1 };
+    });
+    if (!titles.length) throw new Error('Ton presse-papier ne contient pas de texte. Copie tes titres, un par ligne.');
+    if (titles.length > MAX_COPIED) {
+      throw new Error(`Ton presse-papier contient ${titles.length} lignes. Copie ${MAX_COPIED} titres au maximum à la fois.`);
+    }
+    const long = lines.findIndex((l) => l.index >= 0 && titles[l.index].length > MAX_TITLE_LENGTH);
+    if (long >= 0) {
+      throw new Error(`Le presse-papier ne ressemble pas à une liste de titres : la ligne ${long + 1} est trop longue.`);
+    }
+    return { lines, titles };
+  }
+
+  // La liste corrigée, dans le même ordre : seules les lignes fautives changent, les autres sont rendues
+  // telles quelles (y compris celles que Gemini n'a pas renvoyées).
+  function formatCopied(list, items) {
+    return list.lines.map(({ raw, prefix, index }) => {
+      const item = index >= 0 ? items[index] : null;
+      return item && item.ok === false ? prefix + item.corrected : raw;
+    }).join('\n');
+  }
+
   // ---------------------------------------------------------------- réponse de Gemini
 
   function parseReport(answer, titles) {
@@ -133,7 +172,10 @@
     if (!list) return { parsed: false, items: [] };
 
     const items = titles.map((original, i) => {
-      const entry = list.find((e) => e && Number(e.n) === i + 1) || list[i] || null;
+      // Par numéro. La position ne sert que si Gemini n'a pas numéroté sa réponse : sinon, un titre
+      // oublié recevrait la correction du suivant.
+      const byPosition = list[i] && !(Number(list[i].n) > 0) ? list[i] : null;
+      const entry = list.find((e) => e && Number(e.n) === i + 1) || byPosition;
       if (!entry) return { n: i + 1, original, ok: null, corrected: original, ops: null, fixes: [], explanation: '' };
       const proposed = typeof entry.corrige === 'string' && entry.corrige.trim() ? entry.corrige.trim()
         : typeof entry.corrected === 'string' && entry.corrected.trim() ? entry.corrected.trim()
@@ -273,11 +315,14 @@
 
   root.GM_TITLES = {
     MAX_TITLES,
+    MAX_COPIED,
     OPTION_DEFAULTS: { ytAutoReplace: true },
     buildPrompt,
     compareTitles,
     transferCase,
     parseReport,
+    parseCopied,
+    formatCopied,
     pageTitles
   };
 })(globalThis);

@@ -217,9 +217,15 @@
       </label>
     </div>
 
-    <button class="primary" id="ytCheck" type="button">
-      <svg class="ic"><use href="#i-search"></use></svg> Vérifier l'orthographe des titres
-    </button>
+    <div class="stack">
+      <button class="primary" id="ytCheck" type="button">
+        <svg class="ic"><use href="#i-search"></use></svg> Vérifier l'orthographe des titres
+      </button>
+      <button class="secondary" id="ytCopied" type="button">
+        <svg class="ic"><use href="#i-copy"></use></svg> Corriger les titres copiés
+      </button>
+    </div>
+    <p class="hint">Titres copiés : un par ligne. La liste corrigée remplace ton presse-papier.</p>
 
     <div class="progress" id="ytProgress" hidden>
       <span class="spinner" aria-hidden="true"></span>

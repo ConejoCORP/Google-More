@@ -290,6 +290,7 @@ h2 {
 }
 
 .stack { display: grid; gap: 8px; }
+.hint { margin-top: 7px; font-size: 12px; color: var(--muted); }
 
 .field-label {
   display: block;

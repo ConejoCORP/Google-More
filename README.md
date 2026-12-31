@@ -36,6 +36,7 @@ Parce que le HTML d'une page est énorme et plein de bruit : la page d'achat de 
 - 🎬 **Orthographe des titres YouTube** — tous les titres d'un test A/B en une seule demande, sur ton site d'A/B test ou dans la fenêtre « Tests A/B » de YouTube Studio
 - 🔠 **Majuscules intouchables** — la réponse de Gemini est comparée mot à mot à ton titre : seule l'orthographe peut changer
 - 🔁 **Correction automatique** des titres fautifs, directement dans leurs champs (option)
+- 📋 **Corriger les titres copiés** — copie une liste de titres, un par ligne : la liste corrigée remplace ton presse-papier, depuis n'importe quelle page
 - 🧪 **Tests A/B terminés** — panneau en haut de la page Contenu de YouTube Studio, avec pour chaque vidéo un bouton **Voir les résultats** qui ouvre ses statistiques et encadre la carte « Test A/B »
 - 🙈 **Masquer les tests déjà traités** — YouTube garde la mention « Test A/B terminé » après ton choix : un clic la retire du panneau, avec **Annuler** juste après
 - ⬆️ **Mise à jour automatique** depuis GitHub — pastille **MAJ** sur l'icône, puis un clic : les nouveaux fichiers s'installent dans le dossier de l'extension
@@ -71,6 +72,8 @@ Ensuite, plus besoin de retélécharger ni de chercher le dossier : quand une no
 **Reformuler** et **Titres YouTube** n'utilisent pas de clé d'API : l'extension ouvre une petite fenêtre Gemini au premier plan (dans un onglet en arrière-plan, Gemini ne rédige pas), écrit le prompt, attend la fin de la réponse, la récupère, puis referme la fenêtre et te rend la main. Pendant ce temps, l'icône affiche « … », puis « ✓ ». Si quelque chose bloque (connexion demandée, limite atteinte), la fenêtre reste ouverte pour que tu voies le problème.
 
 **Le garde-fou des titres** : Gemini renvoie un rapport titre par titre, que l'extension compare mot à mot avec l'original. Un changement de majuscules ou de ponctuation (« .. » → « ... ») n'est jamais compté comme une faute, et la casse d'origine est reportée sur le mot corrigé (« CHER » → « CHERS »). Quand la fenêtre « Tests A/B » de YouTube Studio est ouverte, seuls ses titres sont vérifiés, pas celui de la page derrière.
+
+**Les titres copiés** passent par le même prompt et le même garde-fou, jusqu'à 100 titres à la fois. La liste revient dans le même ordre, avec ses lignes vides, ses puces et ses numéros. S'il n'y a aucune faute, ou si la réponse de Gemini est illisible, le presse-papier n'est pas touché.
 
 **Le panneau des tests A/B** lit la liste des vidéos de la page Contenu : chaque ligne marquée « Test A/B terminé » y apparaît, avec sa miniature et sa date. **Voir les résultats** ouvre l'onglet Aperçu des statistiques de la vidéo par la navigation interne de Studio, sans recharger la page, puis fait défiler jusqu'à la carte « Test A/B » et l'encadre : il ne reste qu'à cliquer sur **Gérer le test**. Ctrl+clic ouvre les résultats dans un nouvel onglet. Les vidéos masquées sont retenues par l'extension ; les réglages (activer le panneau, tout réafficher) sont dans l'onglet **YouTube** du popup.
 
@@ -124,14 +127,15 @@ python -m http.server 8766
 - `http://127.0.0.1:8766/test/gemini-mock.html` : maquette de la page Gemini pour tester `gemini.js` sans rien envoyer.
 - `http://127.0.0.1:8766/test/popup-harness.html?tab=page` (ou `rewrite`, `titles`, `password`) : le vrai popup avec des données de démonstration.
 
-Les tests de la mise à jour automatique (GitHub, dossier et service worker simulés, sans rien envoyer) :
+Les tests de la mise à jour automatique et des titres copiés (GitHub, Gemini, dossier et presse-papier simulés, sans rien envoyer) :
 
 ```bash
 node test/test-update.js
 node test/test-welcome.js
+node test/test-titres-copies.js
 ```
 
-Le banc d'essai du popup simule aussi GitHub : `&maj=1.9.0` (nouvelle version), `&maj=404` (dépôt injoignable), ou rien (à jour) ; `?tab=settings` ouvre les Paramètres.
+Le banc d'essai du popup montre aussi le rapport des titres copiés (`?tab=titles&copies=1`, ou `copies=0` si la copie échoue) et simule GitHub : `&maj=1.9.0` (nouvelle version), `&maj=404` (dépôt injoignable), ou rien (à jour) ; `?tab=settings` ouvre les Paramètres.
 
 Pour régénérer les captures de ce README (Edge ou Chrome sans fenêtre, nécessite Pillow) :
 

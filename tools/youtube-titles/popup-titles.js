@@ -3,6 +3,8 @@
 // YouTube Studio), les envoie à Gemini dans un seul prompt via le service worker, puis affiche le
 // rapport : titres bons, titres à corriger (mots fautifs soulignés, correction surlignée, Copier).
 // Option : les titres fautifs sont remplacés dans la page (par le service worker, ou avec le bouton).
+// « Corriger les titres copiés » fait la même vérification sur le presse-papier (une ligne = un titre),
+// sur n'importe quelle page, et y remet la liste corrigée.
 // Utilise hasChrome, getActiveTab, restrictedReason et copyToClipboard définis dans popup.js.
 
 (() => {
@@ -10,11 +12,13 @@
   const JOB_KEY = 'gmJob';
   const STALE_MS = 6 * 60 * 1000;
   const SHOW_RESULT_MS = 60 * 60 * 1000;
+  const AUTO_COPY_MS = 20 * 1000;          // copie de secours par le popup si le résultat est tout frais
 
   const byId = (id) => document.getElementById(id);
   const foundEl = byId('ytFound');
   const autoReplaceEl = byId('ytAutoReplace');
   const checkBtn = byId('ytCheck');
+  const copiedBtn = byId('ytCopied');
   const progressEl = byId('ytProgress');
   const stepEl = byId('ytStep');
   const reportEl = byId('ytReport');
@@ -115,6 +119,21 @@
     if (!res.ok) setStatus(res.error || 'Impossible de lancer la vérification.', 'err');
   });
 
+  copiedBtn.addEventListener('click', async () => {
+    setStatus('');
+    if (!hasChrome) { setStatus('Ouvre ce popup depuis l’extension pour l’utiliser.', 'err'); return; }
+    let text = '';
+    try {
+      text = await navigator.clipboard.readText();
+    } catch (_) {
+      setStatus('Impossible de lire ton presse-papier.', 'err');
+      return;
+    }
+    // Message distinct de « gemini-titles » : une extension pas rechargée le refuse au lieu de l'ignorer.
+    const res = await sendMessage({ type: 'gemini-titles-copied', text });
+    if (!res.ok) setStatus(res.error || 'Impossible de lancer la correction.', 'err');
+  });
+
   byId('ytCancel').addEventListener('click', () => { if (hasChrome) sendMessage({ type: 'gemini-cancel' }); });
 
   // ---------------------------------------------------------------- option
@@ -191,6 +210,22 @@
 
   const badItems = (report) => (report && report.parsed ? report.items.filter((it) => it.ok === false) : []);
 
+  // Titres copiés : ce qu'est devenu le presse-papier.
+  function renderCopied(j, badCount) {
+    applyBtn.hidden = true;                 // aucune page à corriger
+    appliedEl.hidden = false;
+    if (!badCount) {
+      appliedEl.className = 'yt-applied';
+      appliedEl.textContent = 'Presse-papier inchangé.';
+    } else if (j.copied) {
+      appliedEl.className = 'yt-applied ok';
+      appliedEl.textContent = 'La liste corrigée est dans ton presse-papier.';
+    } else {
+      appliedEl.className = 'yt-applied err';
+      appliedEl.textContent = 'La liste corrigée n’a pas pu être copiée : utilise le bouton ci-dessous.';
+    }
+  }
+
   function renderApplied(applied, badCount) {
     appliedEl.hidden = !applied;
     applyBtn.hidden = !badCount || (!!applied && applied.replaced > 0 && !applied.missing.length);
@@ -224,7 +259,8 @@
       setSummary('warn', 'Réponse de Gemini impossible à lire automatiquement. La voici telle quelle :');
       rawEl.hidden = false;
       rawEl.textContent = j.result || '';
-      renderApplied(null, 0);
+      if (j.source === 'clipboard') renderCopied(j, 0);
+      else renderApplied(null, 0);
       return;
     }
 
@@ -237,12 +273,14 @@
         : `Tout est bon : aucune faute dans les ${items.length} titres.`);
     } else {
       const parts = [];
-      if (bad) parts.push(`${plural(bad, 'titre')} sur ${items.length} à corriger`);
+      const fixed = j.source === 'clipboard';
+      if (bad) parts.push(`${plural(bad, 'titre')} sur ${items.length} ${fixed ? `corrigé${bad > 1 ? 's' : ''}` : 'à corriger'}`);
       if (unknown) parts.push(`${plural(unknown, 'titre')} non vérifié${unknown > 1 ? 's' : ''} par Gemini`);
-      setSummary('warn', parts.join(' · '));
+      setSummary(fixed && !unknown ? 'ok' : 'warn', parts.join(' · '));
     }
     copyAllBtn.hidden = !bad;
-    renderApplied(j.applied || null, bad);
+    if (j.source === 'clipboard') renderCopied(j, bad);
+    else renderApplied(j.applied || null, bad);
 
     for (const it of items) {
       const li = document.createElement('li');
@@ -269,7 +307,8 @@
   copyAllBtn.addEventListener('click', async () => {
     const report = lastJob && lastJob.report;
     if (!report || !report.parsed) return;
-    const ok = await copyToClipboard(report.items.map((it) => it.corrected).join('\n'));
+    // Titres copiés : la liste avec sa disposition d'origine (lignes vides, puces, numéros).
+    const ok = await copyToClipboard(lastJob.output || report.items.map((it) => it.corrected).join('\n'));
     copyAllBtn.textContent = ok ? 'Copié' : 'Copie impossible';
     setTimeout(() => { copyAllBtn.textContent = 'Copier tous les titres corrigés'; }, 1500);
   });
@@ -308,6 +347,7 @@
     const now = Date.now();
     running = !!j && j.status === 'running' && now - (j.startedAt || 0) < STALE_MS;
     checkBtn.disabled = running;
+    copiedBtn.disabled = running;
     progressEl.hidden = !running;
     if (running) {
       stepEl.textContent = j.kind === 'titles' ? (j.step || 'Gemini vérifie…') : 'Une reformulation est en cours…';
@@ -321,6 +361,12 @@
     if (recent && j.status === 'done') {
       renderReport(j);
       setStatus('');
+      // Le service worker n'a pas pu copier : le popup, qui a le focus, s'en charge.
+      if (j.source === 'clipboard' && j.output && !j.copied && now - j.finishedAt < AUTO_COPY_MS) {
+        copyToClipboard(j.output).then((ok) => {
+          if (ok) chrome.storage.session.set({ [JOB_KEY]: { ...j, copied: true } }); // renderJob suit
+        });
+      }
       return;
     }
     reportEl.hidden = true;

@@ -24,6 +24,8 @@
     const MAJ = params.get('maj');
     //   &dossier=0 : dossier de l'extension pas encore choisi (bandeau « Choisis le dossier… »).
     const FOLDER = params.get('dossier') === '0' ? null : 'google-more';
+    //   &copies=1 : rapport de « Corriger les titres copiés » ; &copies=0 : même chose, copie refusée.
+    const COPIES = params.get('copies');
 
     // ---------------------------------------------------------------- données de démonstration
 
@@ -57,6 +59,12 @@
           applied: { replaced: 2, missing: [], where: 'le test A/B de YouTube Studio', total: 2 } }
       }
     }[TAB] || {};
+
+    if (COPIES !== null && DEMO.job) {
+      delete DEMO.job.applied;
+      Object.assign(DEMO.job, { source: 'clipboard', copied: COPIES !== '0', output: [TITLES[0],
+        "J'ai Joué aux Jeux les plus PAY TO WIN de Roblox..", 'J’ai Joué aux Jeux les Plus CHERS de Roblox…'].join('\n') });
+    }
 
     // ---------------------------------------------------------------- fausse API chrome
 

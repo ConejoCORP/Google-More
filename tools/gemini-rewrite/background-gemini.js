@@ -25,14 +25,16 @@ chrome.storage.session.get(GM_JOB_KEY).then((o) => {
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || msg.target === 'offscreen') return false;
 
-  if (msg.type === 'gemini-run' || msg.type === 'gemini-titles') {
+  if (msg.type === 'gemini-run' || msg.type === 'gemini-titles' || msg.type === 'gemini-titles-copied') {
     if (gmCurrent) {
       sendResponse({ ok: false, error: 'Une demande à Gemini est déjà en cours.' });
       return false;
     }
     let task;
     try {
-      task = msg.type === 'gemini-titles' ? gmTitlesTask(msg.titles, msg.tabId) : gmRewriteTask(msg.mode, msg.text);
+      task = msg.type === 'gemini-titles' ? gmTitlesTask(msg.titles, msg.tabId)
+        : msg.type === 'gemini-titles-copied' ? gmCopiedTitlesTask(msg.text)
+          : gmRewriteTask(msg.mode, msg.text);
     } catch (e) {
       sendResponse({ ok: false, error: String((e && e.message) || e) });
       return false;
@@ -114,6 +116,33 @@ function gmTitlesTask(rawTitles, tabId) {
   };
 }
 
+// Outil « Titres YouTube », titres copiés : chaque ligne du presse-papier est un titre. Même prompt et
+// même garde-fou que pour les titres d'une page ; la liste corrigée remplace le presse-papier. S'il n'y
+// a aucune faute, ou si la réponse est illisible, le presse-papier n'est pas touché.
+function gmCopiedTitlesTask(rawText) {
+  const T = globalThis.GM_TITLES;
+  const list = T.parseCopied(rawText);
+  return {
+    kind: 'titles',
+    source: 'clipboard',
+    mode: 'titles',
+    input: list.titles.join('\n'),
+    titles: list.titles,
+    openPopupAfter: true,
+    prompt: () => T.buildPrompt(list.titles),
+    finish: async (answer) => {
+      const report = T.parseReport(answer, list.titles);
+      const bad = report.items.filter((it) => it.ok === false).length;
+      const output = bad ? T.formatCopied(list, report.items) : '';
+      const copied = bad ? await gmCopyText(output) : false;
+      const badge = !report.parsed ? { text: '?', color: '#e37400', ms: 10000 }
+        : bad && !copied ? { text: String(bad), color: '#e37400', ms: 10000 }
+          : { text: '✓', color: '#2e7d32' };
+      return { result: String(answer || '').trim(), report, output, copied, badge };
+    }
+  };
+}
+
 // Remplace les titres fautifs par leur version corrigée dans l'onglet d'origine.
 async function gmApplyTitles(tabId, fixes) {
   const T = globalThis.GM_TITLES;
@@ -151,6 +180,7 @@ async function gmRunJob(task) {
   await gmSetJob({
     id: Date.now(),
     kind: task.kind,
+    source: task.source || 'page',
     mode: task.mode,
     input: task.input,
     titles: task.titles || null,
