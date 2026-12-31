@@ -1,6 +1,6 @@
 {
-  "version": "1.6.2",
-  "ref": "03c468d707a6906185b76632793b88aa6f4bfb69",
+  "version": "1.7.0",
+  "ref": "c38249c4a743f729ae18ee8c15276ef4fb5dd796",
   "files": [
     "background.js",
     "icons/icon128.png",
@@ -33,6 +33,6 @@
     "tools/youtube-titles/popup-titles.js",
     "tools/youtube-titles/titles.js"
   ],
-  "notes": "Nouvelle icône, plus sobre : une tuile anthracite avec trois carrés et un « + », nette à toutes les tailles dans la barre d'outils.",
+  "notes": "Nouveau bouton « Corriger les titres copiés » dans l'onglet YouTube : copie tes titres, un par ligne, et la liste corrigée remplace ton presse-papier. Corrige aussi un bug : un titre oublié par Gemini pouvait être remplacé par le titre suivant.",
   "download": "https://github.com/ConejoCORP/Google-More/releases/latest"
 }
